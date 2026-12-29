@@ -1,0 +1,8 @@
+{
+  "note": "Copied from TranceTracker tools/bench/devices.json, branch preview, commit 825a84da093c0c49e19cdaa2319df050b07efc58. time_factor turns a block time on the CI VM (ubuntu-24.04-arm, NDK static binary) into a block time on the device. Both factors are assumed, not measured.",
+  "devices": [
+    {"id": "pixel8pro", "name": "Pixel 8 Pro", "time_factor": 0.917, "basis": "assumed"},
+    {"id": "a16", "name": "Galaxy A16 5G", "time_factor": 2.163, "basis": "assumed"}
+  ],
+  "target": {"device": "a16", "voices": 8, "mean_pct": 20.0}
+}

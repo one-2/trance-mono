@@ -1,0 +1,181 @@
+# Builds both MONO engines (ci/), times them, checks them and renders WAV files. Two jobs, each on a
+# GitHub-hosted runner. The timing method is TranceTracker's: an NDK static binary on ubuntu-24.04-arm.
+name: MONO
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mono-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  x86_64:
+    name: x86_64, and the arm64 bench build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      android: ${{ steps.android.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the NDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "ndk;27.0.12077973"
+
+      - name: Build the arm64 bench (NDK, static)
+        id: android
+        run: |
+          cmake -S ci -B build/android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static
+          cmake --build build/android -j "$(nproc)"
+          mkdir -p bin && cp build/android/bench_lemus build/android/bench_mz101 bin/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-android
+          path: bin/
+          retention-days: 7
+
+      - name: Build for x86_64 (clang)
+        run: |
+          cmake -S ci -B build/native -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build/native -j "$(nproc)"
+          mkdir -p out
+
+      - name: Time the blocks
+        run: |
+          lscpu
+          rc=0
+          for e in lemus mz101; do
+            build/native/bench_$e --runs 3 --seconds 15 --patch-seconds 3 --json out/bench-x86_64-$e.json || rc=1
+          done
+          exit $rc
+
+      - name: Check allocation, locks, waits and finite output
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          for e in lemus mz101; do
+            build/native/check_$e out/check-x86_64-$e.json || rc=1
+          done
+          exit $rc
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: results-x86_64
+          path: out/
+          retention-days: 30
+
+  arm64:
+    name: arm64, sound and report
+    needs: x86_64
+    if: ${{ !cancelled() && needs.x86_64.outputs.android == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bench-android
+          path: bin
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: results-x86_64
+          path: out
+
+      - name: Time the blocks (NDK binary; n = 28125 for the default patch)
+        run: |
+          lscpu
+          mkdir -p out/wav
+          chmod +x bin/bench_lemus bin/bench_mz101
+          rc=0
+          for e in lemus mz101; do
+            bin/bench_$e --runs 5 --seconds 30 --patch-seconds 5 --json out/bench-arm64-$e.json || rc=1
+          done
+          exit $rc
+
+      - name: Build for arm64 (clang), for the checks, the sound and the profile
+        if: ${{ !cancelled() }}
+        run: |
+          command -v clang++ || { sudo apt-get update && sudo apt-get install -y clang; }
+          cmake -S ci -B build/native -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-g
+          cmake --build build/native -j "$(nproc)"
+
+      - name: Render the WAV files and measure the sound
+        if: ${{ !cancelled() }}
+        run: |
+          for e in lemus mz101; do
+            build/native/sound_$e out/wav $e out/sound-arm64-$e.json
+          done
+
+      - name: Check allocation, locks, waits and finite output
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          for e in lemus mz101; do
+            build/native/check_$e out/check-arm64-$e.json || rc=1
+          done
+          exit $rc
+
+      - name: Profile where the instructions go (1 voice, default patch)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq valgrind > /dev/null
+          for e in lemus mz101; do
+            valgrind --tool=callgrind --collect-atstart=no --toggle-collect=mono_profiled_region \
+              --callgrind-out-file=out/callgrind.$e build/native/bench_$e --profile
+            callgrind_annotate out/callgrind.$e > out/profile-$e.txt
+          done
+
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          python3 ci/report.py out > out/summary.md
+          for e in lemus mz101; do
+            [ -s out/profile-$e.txt ] || continue
+            {
+              echo "## Where the instructions go: $e (clang build, not the NDK one; instructions, not time)"
+              echo '```'
+              head -n 35 out/profile-$e.txt
+              echo '```'
+            } >> out/summary.md
+          done
+          cat out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat out/summary.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mono-results
+          path: |
+            out/summary.md
+            out/report.json
+            out/*.json
+            out/profile-*.txt
+          retention-days: 30
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mono-wav
+          path: out/wav/
+          retention-days: 30
