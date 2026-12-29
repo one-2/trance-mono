@@ -47,3 +47,6 @@ Not copied: the plugin, the editor, the presets, the installers, the build files
 - PORTA is AUTO. Velocity, sleep and the finished rule are those of `../engine.cpp`.
 - Oversampling is upstream's: 4x up to 50 kHz, 2x up to 100 kHz. The present model runs 2x. CI reports
   both as they are.
+
+Updated 2026-12-29: `engine.cpp` and `sh101/` are now the ones of TranceTracker, commit f0d380bf
+(settings matched to the lemus model by mapping).

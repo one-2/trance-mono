@@ -1,6 +1,6 @@
 // Mz101 - Created by Simon Moscrop
 // Free software under the GNU AGPL v3; see LICENSE.
-// Changed for trance-mono, 2026-12-29 (AGPL-3.0 section 5a, see ../README.md): clear() added.
+// Changed for trance-mono and TranceTracker, 2026-12-29 (AGPL-3.0 section 5a, see ../README.md): clear() added.
 
 #pragma once
 

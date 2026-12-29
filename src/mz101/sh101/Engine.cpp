@@ -1,7 +1,7 @@
 // Mz101 - Created by Simon Moscrop
-// Free software under the GNU AGPL v3; see ../LICENSE.
+// Free software under the GNU AGPL v3; see LICENSE.
 //
-// Changed for trance-mono, 2026-12-29 (AGPL-3.0 section 5a, see ../README.md): the CPU board (key queue,
+// Changed for trance-mono and TranceTracker, 2026-12-29 (AGPL-3.0 section 5a, see ../README.md): the CPU board (key queue,
 // arpeggiator, sequencer, host clock, MODULATOR sync) is removed; the gate and the pitch are driven
 // directly, with a fractional pitch; reset(), idle(), envelope() and the carried state are added.
 // The sound arithmetic in tick() and render() is upstream's.
