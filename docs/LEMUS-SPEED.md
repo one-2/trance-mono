@@ -11,6 +11,8 @@ Date: 2026-12-29. No speed-up in this report is measured yet. The trial variants
 
 **No level alone reaches the target.** The target needs 5.3 times the present speed (computed: 105.8 % / 20 %). All levels together give 2.8 to 8.1 times at 2x oversampling. The middle of each range gives 4.7 times, which is 22 % of the block. This is my judgement.
 
+I read 6 of the papers (section 4). **No speed-up range changes.** 1 statement about them was wrong: antiderivative antialiasing is not a way to a 1x filter (4.3).
+
 To reach the target, the whole voice must process 4 notes at once in SIMD lanes. This is a rewrite of the sample loop.
 
 ### 1.1 Labels
@@ -48,7 +50,7 @@ The 2.163 factor is the largest single unknown. Experiment E1 removes it.
 | (d) SIMD: 8 notes in float lanes, whole voice | 2.0–3.0 | judgement, Amdahl (3.4) | 2.8–8.1 | 13–38 (22) | float noise floor. CI must measure it. |
 | (e) another language | 1.0 from the language alone | judgement | no change | | none |
 | (f) hand assembly on top of (d) | 1.0–1.2 | judgement | 2.8–9.7 | | none |
-| option: 1x oversampling | 1.6–2.0 | computed (3.3) | not in the rows above | | **audible risk**: aliasing, cutoff error |
+| option: 1x oversampling | 1.6–2.0 | computed (3.3) | not in the rows above | | **audible risk**: aliasing, cutoff error. Paper 12 gives no remedy for this filter (4.3). |
 
 The middle value is the geometric mean of each range. With the 1x option, the middle cumulative value is about 8.5 times (computed from judgements). The 1x option needs a yes from the owner.
 
@@ -227,7 +229,7 @@ Items 3–5, 8, 9, 11, 12, 14–17 of section 2.4.
 | coefficients every 8th sample (83 µs) | up to 1.07 | computed: `tan` and part of `log` | cutoff moves in 12 kHz steps | test (E5) |
 | control rate for envelope, bender, portamento, cutoff sum, VCA current | 1.2–1.4 | judgement | envelope timing within 83 µs at 8 samples | test |
 | float filter | 1.0–1.2 | judgement | self-oscillation noise floor. The stop test must change from 1e-7 V to about 2e-6 V. | needed for (d) |
-| fixed cap of 1 or 2 iterations | up to 1.1 on the mean, more on the worst case | judgement | lemus got white noise at −11 dB from unconverged samples with a cap of 12 (source, `vcf_ir3109.cpp:458-461`) | do not trust without E5 |
+| fixed cap of 1 or 2 iterations | up to 1.1 on the mean, more on the worst case | judgement | lemus got white noise at −11 dB from unconverged samples with a cap of 12 (source, `vcf_ir3109.cpp:458-461`) | do not trust without E5. Paper 10 rates 1 Newton step as a good scheme for small circuits (p. 6), so E5 must test it (4.3, claim 18). |
 | lookup tables for the nonlinear solve | unknown | | the solve has 4 states and more inputs: a large table | not recommended (judgement) |
 | explicit (non-iterative) filter | at most 1.6–1.8 | computed from a filter share of 36–45 % (2.2) | a new model. It is not lemus. | no |
 
@@ -236,9 +238,10 @@ The total for (c) is 1.2 to 1.6 times (judgement). The rows overlap, so do not m
 **1x oversampling (option).**
 
 - Speed: 1.6 to 2.0 times. Computed: the work per host sample halves and the decimator (2.5 %) goes. More iterations per sample reduce the gain.
+- Paper 3 agrees with this range for other circuits: 2x needs 1.74 to 1.94 times the operations of 1x (computed from p. 10, Newton, n = 3 cases). In a 4th case Newton does not converge at 1x or 2x.
 - Sound: aliasing from the nonlinear parts, and a cutoff error near the top of the range.
 - lemus validated its filter only at 176–192 kHz (source). TranceTracker already runs at half of that.
-- Antiderivative antialiasing exists for stateful systems (section 4, source 12). Its use in this implicit solver is research work (judgement).
+- Antiderivative antialiasing for stateful systems (paper 12) does **not** make this filter safe at 1x (judgement). The paper says to use it with about 2x oversampling (p. 11). Its filter design is not defined above 1/3 of the sample rate (p. 5): 16 kHz at 48 kHz (computed). It needs a nonlinearity with 1 or very few inputs (p. 3, 6). This solver has 4 capacitor states and a cutoff that moves. I infer that its nonlinearity has many inputs. Its use here is research work (judgement).
 
 **The sound at 2x is itself not validated by lemus.** E3 and E5 measure retries, failures and the difference from 4x.
 
@@ -255,6 +258,8 @@ The total for (c) is 1.2 to 1.6 times (judgement). The rows overlap, so do not m
 | 0.9 (whole voice) | 2.50 | 3.08 |
 
 All values are computed. `S` is assumed. **A lane version of the filter alone cannot reach the target.**
+
+Paper 14 (p. 3) says "up to a 4x" for 4 float lanes against float scalar code. This is the lane count, so it is a ceiling. The paper does not measure it. E6 must settle `S`.
 
 Limits:
 
@@ -313,7 +318,7 @@ Miyoo Mini: I do not know the time there. I expect that lemus is far over the bl
 
 ## 4. Literature
 
-"Summary" means that I read a search result summary only. This machine cannot open the pages. Treat every claim of a "summary" row as not checked.
+"Read" means that I read the full PDF. The page numbers are PDF page numbers. "Summary" means that I read a search result summary only. Treat every claim of a "summary" row as not checked.
 
 ### 4.1 Papers
 
@@ -321,22 +326,24 @@ Miyoo Mini: I do not know the time there. I expect that lemus is far over the bl
 |---|---|---|---|---|
 | 1 | Holters, Zölzer, *A Generalized Method for the Derivation of Non-linear State-Space Models from Circuit Schematics*, 2015. https://new.eurasip.org/Proceedings/Eusipco/Eusipco2015/papers/1570103545.pdf | builds a nonlinear state-space model from a schematic | lemus has a hand-made form of this. A general solver would not be faster than the hand-made chain (judgement). | summary |
 | 2 | Yeh, Abel, Smith, *Automated physical modeling of nonlinear audio circuits for real-time audio effects, Part I*, 2010. https://ccrma.stanford.edu/~dtyeh/papers/yeh10_taslp.pdf | DK method. Tables can replace the run-time solve. | tables fit a small number of nonlinear inputs. This filter has many. | summary |
-| 3 | Holmes, van Walstijn, *Improving the robustness of the iterative solver in state-space modelling of guitar distortion circuitry*, 2015. https://pureadmin.qub.ac.uk/ws/files/17395135/improving_the_robustness.pdf | step damping makes Newton converge in hard cases | lemus already limits steps (`:346-389`). It can change the worst case, not the mean. | summary |
-| 4 | Holters, Zölzer, *A k-d tree based solution cache* (title cut in the search result), 2016. https://www.hsu-hh.de/ant/wp-content/uploads/sites/699/2017/10/Holters_treecachesolver_EUSIPCO16.pdf | cached start values reduce iterations. Damping and homotopy help. | the default patch already needs about 1 iteration (computed). Little to gain there. | summary |
+| 3 | Holmes, van Walstijn, *Improving the robustness of the iterative solver in state-space modelling of guitar distortion circuitry*, 2015. https://pureadmin.qub.ac.uk/ws/files/17395135/improving_the_robustness.pdf | Newton can fail at high input and low sample rate. Damping, a step cap and a new start value converge in the same tests (p. 8, 10). The last 2 are new in this paper. | lemus already limits steps (`:346-389`). In the easy cases no method needs fewer iterations than Newton (4.3). | read, p. 3–10 |
+| 4 | Holters, Zölzer, *A k-d Tree Based Solution Cache for the Non-linear Equation of Circuit Simulations*, 2016. https://www.hsu-hh.de/ant/wp-content/uploads/sites/699/2017/10/Holters_treecachesolver_EUSIPCO16.pdf | a cache of solved points gives better start values. Mean iterations fall from 2.59 to 2.31. Samples above 15 iterations fall from 4357 to 88 (p. 5, n = 1 track of 35 s, 1 circuit). | little gain on the mean. lemus already starts from a quadratic prediction (`vcf_ir3109.cpp:241`). | read, p. 1–5 |
 | 5 | Mačák, Holters, Schimmel, *Simulation of Fender type guitar preamp using approximation and state-space model*, 2012. https://www.hsu-hh.de/ant/wp-content/uploads/sites/699/2017/10/Mačák-Holters-Schimmel-2012-Simulation-of-Fender-Type-Guitar-Preamp-using-Approximation-and-State-Space-Model.pdf | small bilinear tables replace parts of the solve | possible for the buffer and `tanh` curves | summary |
 | 6 | Bernardini and co-authors, wave digital Newton-Raphson, 2021. https://re.public.polimi.it/bitstream/11311/1203185/1/WD_NR_TASLP_Bernardini_etal_2021_RG.pdf | Newton in the wave domain for circuits with several nonlinear parts | a change of formulation. A new model, gain unknown. | summary |
 | 7 | D'Angelo, Välimäki, *Generalized Moog ladder filter, Part II: explicit nonlinear model through a novel delay-free loop implementation method*, 2014. Record: https://aaltodoc.aalto.fi/items/08b88f1e-4cc4-4dee-a53f-8aa63c5c5da4 | an explicit nonlinear zero-delay ladder without iteration | the base of a new, cheaper filter. It does not model the rails and buffers of lemus (assumed). | summary |
 | 8 | Huovilainen, *Non-linear digital implementation of the Moog ladder filter*, 2004. https://dafx.de/paper-archive/2004/P_061.PDF | a simple nonlinear ladder with a delayed feedback and oversampling | the cheap end of the scale, like Mz101 | summary |
-| 9 | Ducceschi, Bilbao, *Non-iterative simulation methods for virtual analog modelling*, 2022. https://cris.unibo.it/retrieve/50aa41af-7920-496e-8bba-7ca3824e9ba3/Non-Iterative_Simulation_Methods_for_Virtual_Analog_Modelling.pdf | stable schemes with one linear solve per sample | could remove the iteration. lemus is near 1 iteration already on easy patches, so the gain is mainly a fixed worst case (judgement). | summary |
-| 10 | *Non-iterative numerical simulation in virtual analog: a framework incorporating current trends*, 2025, authors not seen. https://dafx25.dii.univpm.it/wp-content/uploads/2025/09/DAFx25_paper_6.pdf | a framework for non-iterative methods | as 9 | summary |
+| 9 | Ducceschi, Bilbao, *Non-iterative simulation methods for virtual analog modelling*, 2022. https://cris.unibo.it/retrieve/50aa41af-7920-496e-8bba-7ca3824e9ba3/Non-Iterative_Simulation_Methods_for_Virtual_Analog_Modelling.pdf | stable schemes with one linear solve per sample | could remove the iteration. lemus is near 1 iteration already on easy patches, so the gain is mainly a fixed worst case (judgement). | summary. The PDF did not download. |
+| 10 | Andò, Bozzo, Fontana, *Non-iterative numerical simulation in virtual analog: a framework incorporating current trends*, 2025. https://dafx25.dii.univpm.it/wp-content/uploads/2025/09/DAFx25_paper_6.pdf | compares 4 non-iterative methods on a diode clipper and a ring modulator. Some drift or fail at high input (p. 4). | a new model for lemus. The oversampling need depends on method and circuit (p. 6). | read, p. 1–6 |
 | 11 | Parker, Zavalishin, Le Bivic, *Reducing the aliasing of nonlinear waveshaping using continuous-time convolution*, 2016. https://dafx.de/paper-archive/details/vem_XXF5qBbfiWOH2RVVAA | antiderivative antialiasing reduces aliasing without high oversampling | for memoryless parts such as the VCA `tanh` | summary |
-| 12 | Holters, *Antiderivative antialiasing for stateful systems*, 2020. https://www.hsu-hh.de/ant/wp-content/uploads/sites/699/2020/10/applsci-10-00020-v2.pdf | the method extends to systems with state | the way to a 1x filter. Work on this solver is research. | summary |
-| 13 | Chowdhury, *A comparison of virtual analog modelling techniques for desktop and embedded implementations*, 2020. https://arxiv.org/pdf/2009.02833 | compares the CPU cost and accuracy of method families | context for the choice of method. I saw no number that I can use. | summary |
-| 14 | Chowdhury and co-authors, *chowdsp_wdf: an advanced C++ library for wave digital circuit modelling*, 2022. https://arxiv.org/pdf/2210.12554 | voices in 4 float lanes: up to 4 times (an estimate) | supports the upper value of `S` in 3.4 | summary, and the project README |
+| 12 | Holters, *Antiderivative antialiasing for stateful systems*, 2020. https://www.hsu-hh.de/ant/wp-content/uploads/sites/699/2020/10/applsci-10-00020-v2.pdf | the method extends to some systems with state. It needs about 2x oversampling and a nonlinearity with 1 or very few inputs (p. 2–6, 11). | **not** a way to a 1x filter. It does not apply to this solver as written (judgement). | read, p. 1–12 |
+| 13 | Chowdhury, *A comparison of virtual analog modelling techniques for desktop and embedded implementations*, 2020. https://arxiv.org/pdf/2009.02833 | models a guitar pedal with nodal analysis, wave digital filters and a small neural network (p. 1–6). Times 2 whole models (p. 7). | the times do not transfer to lemus (judgement). | read, p. 1–7 |
+| 14 | Chowdhury, *chowdsp_wdf: an advanced C++ library for wave digital circuit modelling*, 2022. https://arxiv.org/pdf/2210.12554 | voices in 4 float lanes: "up to a 4x" improvement. Not measured (p. 3). | a ceiling for `S` in 3.4 | read, p. 1–4, and the project README |
 | 15 | Wright, Damskägg, Välimäki, *Real-time black-box modelling with recurrent neural networks*, 2019. https://acris.aalto.fi/ws/portalfiles/portal/36768418/ELEC_Wright_Real_time_black_box_DAFx2019.pdf | a neural network can model a distortion circuit in real time | see below | summary |
 | 16 | Simionato, Fasciani, *Comparative study of state-based neural networks for virtual analog audio effects modeling*, 2024. https://arxiv.org/pdf/2405.04124 | compares network types for accuracy and cost | see below | summary |
 
 Neural and surrogate models: a network must follow cutoff and resonance at audio rate, and self-oscillate. 8 notes must cost less than 120 ns per internal sample each. I found no source that shows this. I do not recommend it (judgement).
+
+Paper 13 agrees in part. The author could not train one network with the control value as an input, and used 5 networks for 5 gain values (p. 3). A network works only at its training sample rate (p. 5). The author does recommend small networks for complex pedal circuits (p. 7). The neural model of the whole pedal takes 1.07 to 1.20 µs per sample at 44.1 kHz on a 2.9 GHz Intel i7 (computed from p. 7, n = 10 block sizes).
 
 I did not find or read Zavalishin's book on zero-delay feedback filters, or work on port-Hamiltonian methods.
 
@@ -352,6 +359,45 @@ I did not find or read Zavalishin's book on zero-delay feedback filters, or work
 | ISPC, https://github.com/ispc/ispc | e6503ae | README and documents | 3.5 |
 | Cmajor, https://github.com/cmajor-lang/cmajor | 1c1056b | README and licence | 3.5 |
 | Faust, https://github.com/grame-cncm/faust | 4f5cb33 | README | 3.5 |
+
+### 4.3 Claim check
+
+19 claims rest on the 6 PDFs, or section 8 said that these PDFs could change them. I checked 19 of 19. 10 hold, 8 hold in part, 1 was wrong.
+
+| # | paper | claim before this check | result | what the paper shows |
+|---|---|---|---|---|
+| 1 | 3 | step damping makes Newton converge in hard cases | holds | damping is an earlier method, not the new one (p. 4, 10) |
+| 2 | 3 | it can change the worst case, not the mean | part | largest 2 ms mean at 2x, diode clipper, 1 V: Newton 2.8, damping 2.8, step cap 2.8, new start value 5.5. Rangemaster, 100 mV: 2.8, 3.9, 2.8, 8.4. The Chord method needs more iterations. In the Rangemaster case it needs fewer operations (p. 10). |
+| 3 | 4 | cached start values reduce iterations | holds | 2.59 to 2.31, 11 %, against a start from the last sample with linear extrapolation (p. 5) |
+| 4 | 4 | damping and homotopy help | part | the paper cites both and uses homotopy. It does not measure what either gains (p. 1, 4). |
+| 5 | 4 | little to gain at about 1 iteration | part | the paper does not test a mean near 1. Its baseline is 2.59 (p. 5). |
+| 6 | 10 | a framework for non-iterative methods | holds | p. 1–4 |
+| 7 | 10 | stable schemes with one linear solve per sample | part | stable for the linear test equation (p. 4). Some schemes drift or fail at high input (p. 4). Some methods need more than 1 linear solve per sample (p. 3). |
+| 8 | 10 | the gain is mainly a fixed worst case | part | the paper says that they are much faster than Newton (p. 5). It gives no number and cites paper 9. Its subject is cases with several iterations (p. 1). |
+| 9 | 10 | an explicit filter is a new model, not lemus | holds | other discretisations (p. 2–4). One scheme of paper 9 is hard to use with several unknowns (p. 3). |
+| 10 | 12 | the method extends to systems with state | part | only to some: 1 or very few nonlinearity inputs (p. 3, 6, 12) |
+| 11 | 12 | it is the way to a 1x filter | **wrong** | about 2x is necessary (p. 6, 11). One 1x plot is good. The author calls this a lucky coincidence (p. 11). |
+| 12 | 12 | its use in this solver is research work | holds | more inputs are future work (p. 12) |
+| 13 | 13 | compares CPU cost and accuracy of method families | part | times 2 whole models only (p. 7). Error numbers for the neural network only (p. 5). |
+| 14 | 13 | no number that I can use | holds | it has times: the neural model is 1.35 times faster than the other (sd 0.06, range 1.24–1.45, n = 10 block sizes, p. 7). They do not transfer: the circuit is not a synth filter. |
+| 15 | 14 | 4 float lanes: up to 4 times, an estimate | holds | p. 3 |
+| 16 | 14 | it supports the upper value of `S` | part | it is the lane count, not a measurement (p. 3) |
+| 17 | 12 | 1x has an audible risk from aliasing | holds | a diode clipper at 44.1 kHz aliases strongly (p. 10). The method reduces this, but needs oversampling (p. 6, 11). No listening test. |
+| 18 | 3, 10 | do not trust a cap of 1 or 2 iterations without E5 | holds | paper 3: a fixed count without failure uses a new start value and 6 to 13 iterations (p. 8, 10). Paper 10: 1 Newton step is a known scheme, the best of 4 for small circuits (p. 6). To agree within 6 dB up to 20 kHz it needs 3.3 times 48 kHz on a diode clipper and 1.0 on a ring modulator (p. 6). |
+| 19 | 13 | no source shows that a neural model meets the need | holds | p. 3, 5, 7 |
+
+### 4.4 Speed-up ranges against the papers
+
+No range changes. No paper measures a speed-up of a filter like this one.
+
+| range | value | what the 6 papers show | changed |
+|---|---|---|---|
+| (a), (b), (e), (f) | 1.05–1.3, 1.1–1.3, 1.0, 1.0–1.2 | nothing on these levels for this code | no |
+| (c) | 1.2–1.6 | paper 4: 11 % fewer iterations at a mean of 2.6, with a cache that lemus does not have. Papers 3 and 10: no time gain that transfers. | no |
+| (d) | 2.0–3.0 | paper 14: a ceiling of 4 for the lanes | no |
+| cumulative | 2.8–8.1 | follows from (a) to (d) | no |
+| 1x option | 1.6–2.0 | paper 3: 1.74–1.94 in operations. The sound risk stays (paper 12). | no |
+| explicit filter | at most 1.6–1.8 | the filter share sets this limit, so a faster method cannot raise it (computed) | no |
 
 ## 5. Licence
 
@@ -402,20 +448,15 @@ Limits of the experiments:
 - No time on any phone or handheld.
 - The share of time by function. I have instructions only, and only 54 % of them.
 - Iterations per sample at 2x.
-- The literature beyond search summaries.
+- 10 of the 16 papers in 4.1 beyond search summaries.
+- The numbers in the 6 read papers. I did not reproduce them.
 - The MSVC, Miyoo and web builds with any change.
 - The upstream owner's view on AGPL.
 
 ## 8. Papers to fetch
 
-The measurements decide more than the papers do. These could change a conclusion.
+6 of 7 papers are read. 1 did not download.
 
-| # | title | direct PDF | what it could change |
-|---|---|---|---|
-| 1 | Non-iterative simulation methods for virtual analog modelling | https://cris.unibo.it/retrieve/50aa41af-7920-496e-8bba-7ca3824e9ba3/Non-Iterative_Simulation_Methods_for_Virtual_Analog_Modelling.pdf | "explicit filter: not lemus" (3.3) |
-| 2 | chowdsp_wdf: an advanced C++ library for wave digital circuit modelling | https://arxiv.org/pdf/2210.12554 | the lane speed-up `S` |
-| 3 | Antiderivative antialiasing for stateful systems | https://www.hsu-hh.de/ant/wp-content/uploads/sites/699/2020/10/applsci-10-00020-v2.pdf | the risk of the 1x option |
-| 4 | Non-iterative numerical simulation in virtual analog (DAFx25) | https://dafx25.dii.univpm.it/wp-content/uploads/2025/09/DAFx25_paper_6.pdf | as 1 |
-| 5 | A comparison of virtual analog modelling techniques for desktop and embedded implementations | https://arxiv.org/pdf/2009.02833 | the choice of method on small CPUs |
-| 6 | Improving the robustness of the iterative solver | https://pureadmin.qub.ac.uk/ws/files/17395135/improving_the_robustness.pdf | the worst case with an iteration cap |
-| 7 | A k-d tree based solution cache | https://www.hsu-hh.de/ant/wp-content/uploads/sites/699/2017/10/Holters_treecachesolver_EUSIPCO16.pdf | iterations on hard patches |
+| title | direct PDF | what it could change |
+|---|---|---|
+| Ducceschi, Bilbao, Non-iterative simulation methods for virtual analog modelling | https://cris.unibo.it/retrieve/50aa41af-7920-496e-8bba-7ca3824e9ba3/Non-Iterative_Simulation_Methods_for_Virtual_Analog_Modelling.pdf | claims 8 and 9: the time of non-iterative methods against Newton, and their use with several unknowns. The limit of 1.6–1.8 changes only if E2 finds another filter share. |
